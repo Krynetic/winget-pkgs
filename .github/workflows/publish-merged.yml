@@ -1,0 +1,92 @@
+name: Publish merged manifests
+
+on:
+  push:
+    branches: [krynetic]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-merged-manifests
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Overlay Krynetic Database manifests onto master
+        shell: bash
+        run: |
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+
+          refs=(master krynetic)
+          if git ls-remote --exit-code origin refs/heads/merged >/dev/null; then
+            refs+=(merged)
+          else
+            status=$?
+            test "$status" -eq 2
+          fi
+          git fetch --no-tags --depth=1 --filter=blob:none origin "${refs[@]}"
+
+          master=$(git rev-parse origin/master)
+          tree=$(python3 - <<'PY'
+          import subprocess
+
+          def git(*args, data=None):
+              return subprocess.check_output(["git", *args], input=data)
+
+          def read_tree(tree):
+              if not tree:
+                  return {}
+              return dict(
+                  (entry.split(b"\t", 1)[1], entry)
+                  for entry in git("ls-tree", "-z", tree).split(b"\0")
+                  if entry
+              )
+
+          def replace(tree, path, replacement):
+              name, *rest = path
+              entries = read_tree(tree)
+              if rest:
+                  entry = entries.get(name)
+                  child = entry.split()[2] if entry else None
+                  replacement = replace(child, rest, replacement)
+              if replacement:
+                  entries[name] = b"040000 tree " + replacement + b"\t" + name
+              else:
+                  entries.pop(name, None)
+              if entries:
+                  return git("mktree", "-z", "--missing",
+                             data=b"\0".join(entries.values()) + b"\0").strip()
+              return None
+
+          package = [b"manifests", b"k", b"Krynetic", b"Database"]
+          source = git("ls-tree", "-d", "origin/krynetic", "--", "/".join(
+              part.decode() for part in package
+          ))
+          database = source.split()[2] if source else None
+          tree = replace("origin/master", package, database)
+          print(tree.decode())
+          PY
+          )
+
+          if previous=$(git rev-parse --verify --quiet origin/merged); then
+            previous_parents=$(git cat-file -p "$previous" | sed -n '/^$/q; s/^parent //p')
+            if [[ "$tree" == "$(git rev-parse "$previous^{tree}")" && "$master" == "$previous_parents" ]]; then
+              echo 'Merged branch is already current'
+              exit 0
+            fi
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" -p "$master" -m 'Overlay Krynetic Database manifests onto master')
+          git push --force-with-lease="refs/heads/merged:$previous" origin "$commit:refs/heads/merged"
