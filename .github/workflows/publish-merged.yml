@@ -90,3 +90,12 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           commit=$(git commit-tree "$tree" -p "$master" -m 'Overlay Krynetic Database manifests onto master')
           git push --force-with-lease="refs/heads/krynetic-on-master:$previous" origin "$commit:refs/heads/krynetic-on-master"
+      - name: Retire the old merged branch
+        shell: bash
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git push --force-with-lease=refs/heads/merged:780b41088522417b9cd4406dc749fd0e76083b76 origin :refs/heads/merged
