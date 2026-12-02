@@ -1,4 +1,4 @@
-name: Publish merged manifests
+name: Publish Krynetic on master
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: publish-merged-manifests
+  group: publish-krynetic-on-master
 
 jobs:
   publish:
@@ -28,8 +28,8 @@ jobs:
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
 
           refs=(master krynetic)
-          if git ls-remote --exit-code origin refs/heads/merged >/dev/null; then
-            refs+=(merged)
+          if git ls-remote --exit-code origin refs/heads/krynetic-on-master >/dev/null; then
+            refs+=(krynetic-on-master)
           else
             status=$?
             test "$status" -eq 2
@@ -78,10 +78,10 @@ jobs:
           PY
           )
 
-          if previous=$(git rev-parse --verify --quiet origin/merged); then
+          if previous=$(git rev-parse --verify --quiet origin/krynetic-on-master); then
             previous_parents=$(git cat-file -p "$previous" | sed -n '/^$/q; s/^parent //p')
             if [[ "$tree" == "$(git rev-parse "$previous^{tree}")" && "$master" == "$previous_parents" ]]; then
-              echo 'Merged branch is already current'
+              echo 'krynetic-on-master is already current'
               exit 0
             fi
           fi
@@ -89,4 +89,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           commit=$(git commit-tree "$tree" -p "$master" -m 'Overlay Krynetic Database manifests onto master')
-          git push --force-with-lease="refs/heads/merged:$previous" origin "$commit:refs/heads/merged"
+          git push --force-with-lease="refs/heads/krynetic-on-master:$previous" origin "$commit:refs/heads/krynetic-on-master"
